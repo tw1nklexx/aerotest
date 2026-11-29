@@ -139,6 +139,53 @@ def export(data, year, start, end, airport):
     return buffer.getvalue().encode("utf-8-sig")
 
 
+API_PATHS = {"/api/report", "/api/export", "/api/years", "/api/catalogue", "/api/atlas", "/api/compare", "/api/overview", "/api/publications"}
+
+
+def json_result(payload):
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", False
+
+
+def api_result(database, url):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN")
+        args = parse_qs(url.query)
+        if url.path == "/api/atlas":
+            return json_result(atlas_data(db))
+        if url.path == "/api/catalogue":
+            return json_result(catalogue(db))
+        if url.path in {"/api/compare", "/api/overview", "/api/publications"}:
+            years = [int(args[k][0]) for k in ("base","target") if k in args]
+            if len(years) != 2:
+                raise ValueError("Укажите два года")
+            if url.path == "/api/overview":
+                if years[0] == years[1]:
+                    raise ValueError("Выберите разные годы")
+                return json_result(overview(db, years))
+            if url.path == "/api/publications":
+                result = {}
+            else:
+                result = compare(db, args.get("airport", [""])[0], years, args.get("mode", [""])[0])
+                if args.get("sample") == ["20"]:
+                    result["ranking"] = [r for r in result["ranking"] if r["name"] in NAMES]
+            for key, filename in (("alternatives","source_comparison.csv"), ("milestones","dated_milestones.csv")):
+                with (ROOT / "data" / filename).open(encoding="utf-8-sig", newline="") as stream:
+                    result[key] = [r for r in csv.DictReader(stream, delimiter=";")
+                                   if (url.path == "/api/publications" or r["airport"] == args["airport"][0])
+                                   and int(r.get("year") or r["publication_date"][:4]) in years]
+            return json_result(result)
+        if url.path == "/api/years":
+            years = [year for (year,) in db.execute("SELECT DISTINCT year FROM traffic ORDER BY year DESC")]
+            return json_result({"years": years})
+        args = parse_qs(url.query)
+        year, start, end, airport = [int(args.get(key, [default])[0])
+                                    for key, default in (("year", 2020), ("start", 1), ("end", 12), ("airport", 0))]
+        data = report(db, year, start, end, airport)
+    if url.path == "/api/export":
+        return export(data, year, start, end, airport), "text/csv; charset=utf-8", True
+    return json_result(data)
+
+
 class DashboardHandler(SimpleHTTPRequestHandler):
     database = ROOT / "traffic.sqlite3"
 
@@ -159,47 +206,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        if url.path not in {"/api/report", "/api/export", "/api/years", "/api/catalogue", "/api/atlas", "/api/compare", "/api/overview", "/api/publications"}:
+        if url.path not in API_PATHS:
             return super().do_GET()
         try:
-            with closing(sqlite3.connect(self.database)) as db, db:
-                db.execute("BEGIN")
-                args = parse_qs(url.query)
-                if url.path == "/api/atlas":
-                    return self.send_json(200, atlas_data(db))
-                if url.path == "/api/catalogue":
-                    return self.send_json(200, catalogue(db))
-                if url.path in {"/api/compare", "/api/overview", "/api/publications"}:
-                    years = [int(args[k][0]) for k in ("base","target") if k in args]
-                    if len(years) != 2:
-                        raise ValueError("Укажите два года")
-                    if url.path == "/api/overview":
-                        if years[0] == years[1]:
-                            raise ValueError("Выберите разные годы")
-                        return self.send_json(200, overview(db, years))
-                    if url.path == "/api/publications":
-                        result = {}
-                    else:
-                        result = compare(db, args.get("airport", [""])[0], years, args.get("mode", [""])[0])
-                        if args.get("sample") == ["20"]:
-                            result["ranking"] = [r for r in result["ranking"] if r["name"] in NAMES]
-                    for key, filename in (("alternatives","source_comparison.csv"), ("milestones","dated_milestones.csv")):
-                        with (ROOT / "data" / filename).open(encoding="utf-8-sig", newline="") as stream:
-                            result[key] = [r for r in csv.DictReader(stream, delimiter=";")
-                                           if (url.path == "/api/publications" or r["airport"] == args["airport"][0])
-                                           and int(r.get("year") or r["publication_date"][:4]) in years]
-                    return self.send_json(200, result)
-                if url.path == "/api/years":
-                    years = [year for (year,) in db.execute("SELECT DISTINCT year FROM traffic ORDER BY year DESC")]
-                    return self.send_json(HTTPStatus.OK, {"years": years})
-                args = parse_qs(url.query)
-                year, start, end, airport = [int(args.get(key, [default])[0])
-                                            for key, default in (("year", 2020), ("start", 1), ("end", 12), ("airport", 0))]
-                data = report(db, year, start, end, airport)
-            if url.path == "/api/export":
-                return self.send_payload(HTTPStatus.OK, export(data, year, start, end, airport),
-                                         "text/csv; charset=utf-8", download=True)
-            self.send_json(HTTPStatus.OK, data)
+            self.send_payload(HTTPStatus.OK, *api_result(self.database, url))
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 
