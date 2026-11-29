@@ -1,4 +1,3 @@
-"""Coverage and map data for the dashboard's fixed airport sample."""
 import csv
 import json
 from pathlib import Path
@@ -27,7 +26,6 @@ def atlas_data(db):
 
 
 def overview(db, years):
-    """Published intervals and complete annual totals for the comparison sample."""
     series = {name: {year: {} for year in years} for name in NAMES}
     for name, year, start, end, value, precision, url in db.execute(
         'SELECT airport,year,start,end,passengers,precision,url FROM observation WHERE year IN (?,?)', years

@@ -1,4 +1,3 @@
-"""Local passenger traffic dashboard, Python 3.10+."""
 from atlas import atlas_data, overview, NAMES
 from analytics import compare, catalogue
 from importer import initialize, read_records, apply_records
@@ -206,7 +205,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Local passenger traffic dashboard, Python 3.10+.")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--import-csv", type=Path)
     parser.add_argument("--year", type=int, default=2020)
