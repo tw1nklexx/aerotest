@@ -1,4 +1,3 @@
-"""Coverage and map data for the dashboard's fixed airport sample."""
 import csv
 import json
 from pathlib import Path
@@ -24,3 +23,26 @@ def atlas_data(db):
     return dict(airports=AIRPORTS, years=full_years, flights=flights,
                 monthly={name: {year: values[year] for year in full_years}
                          for name, values in monthly.items()})
+
+
+def overview(db, years):
+    series = {name: {year: {} for year in years} for name in NAMES}
+    for name, year, start, end, value, precision, url in db.execute(
+        'SELECT airport,year,start,end,passengers,precision,url FROM observation WHERE year IN (?,?)', years
+    ):
+        if name in series:
+            series[name][year][f'{start}-{end}'] = dict(value=value, precision=precision, urls=[url])
+    for by_year in series.values():
+        for periods in by_year.values():
+            months = [periods.get(f'{m}-{m}') for m in range(1, 13)]
+            if '1-12' in periods or not all(months):
+                continue
+            units = [p['precision'] for p in months]
+            precision = 'чел.'
+            if any('более' in unit for unit in units):
+                precision = 'более'
+            elif any(unit != 'чел.' for unit in units):
+                precision = 'округлено'
+            periods['1-12'] = dict(value=sum(p['value'] for p in months), precision=precision, calculated=True,
+                                   urls=list(dict.fromkeys(url for p in months for url in p['urls'])))
+    return series

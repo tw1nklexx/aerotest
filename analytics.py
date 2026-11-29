@@ -1,4 +1,3 @@
-"""Compare observations over the same calendar interval."""
 from collections import defaultdict
 
 

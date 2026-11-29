@@ -1,4 +1,3 @@
-"""Import an observation for one airport and one calendar interval."""
 import csv
 from urllib.parse import urlsplit
 
@@ -70,7 +69,6 @@ def initialize(db, path):
         return
     import_records(db, path)
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='traffic'").fetchone():
-        # Preserve previously imported local observations when their values differ.
         legacy = db.execute("""SELECT a.name,t.year,t.month,t.passengers
                                FROM traffic t JOIN airport a ON t.airport_id=a.id
                                ORDER BY a.name,t.year,t.month""")
