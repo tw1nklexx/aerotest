@@ -92,22 +92,34 @@ function initPicker(names){
     text.append(box,name);$('checks').append(text);
   }
 }
-function sortOptions(){
-  const [a,b]=years();
-  const labels={az:'По алфавиту · А–Я',za:'По алфавиту · Я–А',
-    '0-desc':a+' · по убыванию','0-asc':a+' · по возрастанию',
-    '1-desc':b+' · по убыванию','1-asc':b+' · по возрастанию'};
-  options('sort',Object.keys(labels),$('sort').value||'1-desc',k=>labels[k]);
+let sortOrder='1-desc';
+function updateHeaders(){
+  for(const button of document.querySelectorAll('.sort-head')){
+    const column=button.dataset.column;
+    const [active,direction]=sortOrder.split('-');
+    const th=button.closest('th');
+    if(active===column)th.setAttribute('aria-sort',direction==='asc'?'ascending':'descending');
+    else th.removeAttribute('aria-sort');
+    const next=nextSort(column).endsWith('-asc')?'по возрастанию':'по убыванию';
+    button.title=button.textContent.trim()+' · сортировать '+next;
+    button.setAttribute('aria-label',button.title);
+  }
+}
+function nextSort(column){
+  const ascending=sortOrder.startsWith(column+'-')?sortOrder.endsWith('-desc'):column==='name';
+  return column+(ascending?'-asc':'-desc');
 }
 function visibleRows(){
-  const query=$('search').value.toLocaleLowerCase('ru').trim(),sort=$('sort').value;
+  const query=$('search').value.toLocaleLowerCase('ru').trim();
+  const [column,direction]=sortOrder.split('-');
   const list=data.ranking.filter(r=>r.name.toLocaleLowerCase('ru').includes(query));
   return list.sort((a,b)=>{
     const alpha=a.name.localeCompare(b.name,'ru');
-    if(sort==='az'||sort==='za')return sort==='az'?alpha:-alpha;
-    const [index,direction]=sort.split('-'), left=a.totals[index],right=b.totals[index];
-    if(!left||!right)return Number(!left)-Number(!right)||alpha;
-    return (left.value-right.value)*(direction==='asc'?1:-1)||alpha;
+    if(column==='name')return direction==='asc'?alpha:-alpha;
+    const left=column==='pct'?a.pct:a.totals[column]?.value;
+    const right=column==='pct'?b.pct:b.totals[column]?.value;
+    if(left==null||right==null)return Number(left==null)-Number(right==null)||alpha;
+    return (left-right)*(direction==='asc'?1:-1)||alpha;
   });
 }
 function renderGroup(preferred){
@@ -136,7 +148,7 @@ function renderGroup(preferred){
   $('rankScope').textContent=label(mode)+' · аэропортов: '+names.length+' · с данными за оба года: '+data.ranking.filter(r=>r.totals.every(Boolean)).length;
   $('status').textContent=names.length?'':'Отметьте аэропорты для сравнения.';
   $('coverage').textContent='Для полного года используется опубликованный итог или сумма всех 12 месяцев. Источники выбранного периода доступны в CSV.';
-  sortOptions();ranking();
+  ranking();
 }
 
 let showAllContributions=false;
@@ -197,6 +209,7 @@ function groupSummary(rows){
   $('groupDrivers').textContent=messages.join('. ') || (measured.length?'Пассажиропоток сопоставимых аэропортов не изменился.':'Для оценки изменения нужны числовые значения за оба года.');
 }
 function ranking(){
+  updateHeaders();
   const list=visibleRows(), group=Boolean(data.overview);
   const max=group?Math.max(1,...list.flatMap(row=>row.totals.map(p=>p?.value??0))):1;
   $('groupSummary').hidden=!group;
@@ -220,10 +233,74 @@ function ranking(){
   $('more').hidden=group||list.length<=10;$('more').textContent=expanded?'Свернуть':'Показать все';
 }
 const bookmarkKey='aeropotok.view.v1';
+function initBookmarks(open){
+  const prefix='aeropotok.bookmark.';
+  function records(){
+    const result=[];
+    for(const key of Object.keys(localStorage)){
+      if(key!==bookmarkKey&&!key.startsWith(prefix))continue;
+      const raw=JSON.parse(localStorage.getItem(key));
+      const item=key===bookmarkKey?{name:'Мой сохранённый срез',view:raw}:raw;
+      if(item?.name&&typeof item.view?.full==='boolean')result.push({key,...item});
+    }
+    return result.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  }
+  function action(label,handler){
+    const button=document.createElement('button');button.type='button';button.textContent=label;
+    button.onclick=()=>{try{handler();}catch{message('Не удалось изменить сохранённые срезы.');}};
+    return button;
+  }
+  function message(text){$('viewMessage').textContent=text;}
+  function write(key,name,view){
+    name=name.trim();
+    if(!name||name.length>80){message('Введите название длиной от 1 до 80 символов.');return false;}
+    if(records().some(r=>r.key!==key&&r.name.localeCompare(name,'ru',{sensitivity:'base'})===0)){
+      message('Это название уже занято.');return false;
+    }
+    const target=key&&key!==bookmarkKey?key:prefix+crypto.randomUUID();
+    localStorage.setItem(target,JSON.stringify({name,view}));
+    if(key===bookmarkKey)localStorage.removeItem(key);
+    renderList();return true;
+  }
+  function renderList(){
+    const list=$('viewList');list.replaceChildren();
+    const items=records();$('viewCount').textContent='('+items.length+')';
+    if(!items.length)list.textContent='Сохранённых срезов пока нет.';
+    for(const item of items){
+      const row=document.createElement('div');row.className='saved-row';
+      const load=action(item.name,()=>{open(item.view);message('Открыт срез «'+item.name+'».');});
+      load.title='Открыть срез «'+item.name+'»';
+      const rename=action('Переименовать',()=>{
+        const name=prompt('Новое название среза',item.name);
+        if(name!==null&&write(item.key,name,item.view))message('Срез переименован.');
+      });
+      const remove=action('Удалить',()=>{
+        if(confirm('Удалить срез «'+item.name+'»?')){
+          localStorage.removeItem(item.key);renderList();message('Срез удалён.');
+        }
+      });
+      row.append(load,rename,remove);list.append(row);
+    }
+  }
+  $('viewForm').onsubmit=event=>{
+    event.preventDefault();
+    if($('saveView').disabled)return;
+    try{
+      if(write(null,$('viewName').value,snapshot())){
+        $('viewName').value='';message('Срез сохранён.');
+      }
+    }catch{message('Браузер не разрешил сохранить срез.');}
+  };
+  function reload(){
+    try{renderList();}catch{message('Сохранённые срезы недоступны.');}
+  }
+  window.addEventListener('storage',reload);reload();
+}
+
 let previousGroup=null;
 function snapshot(){
   return {airport:$('airport').value,full:fullYears,years:years(),mode:data?.mode,
-    names:[...checked],query:$('search').value,sort:$('sort').value,all:showAllContributions};
+    names:[...checked],query:$('search').value,sort:sortOrder,all:showAllContributions};
 }
 function openAirport(name,mode){
   if(groupView())previousGroup=snapshot();
@@ -249,7 +326,7 @@ function entry(parent, description, url){
 }
 function render(){
   const ys=years(), selected=data.selected;
-  $('results').hidden=!selected;$('rating').hidden=!selected;sortOptions();
+  $('results').hidden=!selected;$('rating').hidden=!selected;
   options('mode',data.options,data.mode,label);$('mode').disabled=!data.mode;
   $('coverage').textContent=ys.map((y,i)=>y+' · отдельные месяцы: '+monthList(data.coverage[i])).join(' | ');
   $('sources').replaceChildren();$('extra').replaceChildren();
@@ -356,7 +433,7 @@ function saveCSV(rows){
 }
 function reset(){
   clearReturn();showAllContributions=false;checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
-  $('sort').value='1-desc';
+  sortOrder='1-desc';
   $('airport').value=ALL;$('search').value='';$('full').click();
 }
 async function init(){
@@ -383,8 +460,8 @@ async function init(){
         const validYears=full?atlas.years:archiveYears;
         const pair=saved.years;
         setYears(false,Array.isArray(pair)&&pair.length===2&&pair[0]!==pair[1]&&pair.every(y=>validYears.includes(y))?pair:[]);
-        sortOptions();
-        if([...$('sort').options].some(o=>o.value===saved.sort))$('sort').value=saved.sort;
+        const order={az:'name-asc',za:'name-desc'}[saved.sort]||saved.sort;
+        sortOrder=/^(name|0|1|pct)-(asc|desc)$/.test(order)?order:'1-desc';
         refresh(saved.mode);
       }else{setYears();refresh();}
     }
@@ -393,26 +470,16 @@ async function init(){
       const view=previousGroup;clearReturn();
       if(view)scope(view.full,view);
     };
-    try{$('loadView').disabled=!localStorage.getItem(bookmarkKey);}catch{}
-    $('saveView').onclick=()=>{
-      try{
-        localStorage.setItem(bookmarkKey,JSON.stringify(snapshot()));
-        $('loadView').disabled=false;$('viewMessage').textContent='Текущий срез сохранён в этом браузере.';
-      }catch{$('viewMessage').textContent='Браузер не разрешил сохранить срез.';}
-    };
-    $('loadView').onclick=()=>{
-      try{
-        const saved=JSON.parse(localStorage.getItem(bookmarkKey));
-        if(typeof saved?.full!=='boolean')throw Error();
-        clearReturn();scope(saved.full,saved);
-      }catch{$('viewMessage').textContent='Не удалось открыть сохранённый срез.';}
-    };
+    initBookmarks(view=>{clearReturn();scope(view.full,view);});
     scope(true);
   }catch(e){$('status').textContent=e.message;return;}
+  for(const button of document.querySelectorAll('.sort-head')){
+    button.onclick=()=>{sortOrder=nextSort(button.dataset.column);ranking();};
+  }
   $('allContributions').onclick=()=>{showAllContributions=!showAllContributions;ranking();};
   $('airport').onchange=()=>{clearReturn();const mode=data?.mode??'';setYears(true);refresh(mode);};
   for(const id of ['base','target'])$(id).onchange=()=>{if(years()[0]===years()[1]){const other=$(id==='base'?'target':'base'),option=[...other.options].find(o=>o.value!==$(id).value);if(option)other.value=option.value;}refresh();};
-  $('mode').onchange=()=>data?.overview?renderGroup($('mode').value):refresh($('mode').value);$('sort').onchange=ranking;$('reset').onclick=reset;$('search').oninput=()=>{if(data?.ranking)ranking();};$('more').onclick=()=>{expanded=!expanded;ranking();};$('download').onclick=download;
+  $('mode').onchange=()=>data?.overview?renderGroup($('mode').value):refresh($('mode').value);$('reset').onclick=reset;$('search').oninput=()=>{if(data?.ranking)ranking();};$('more').onclick=()=>{expanded=!expanded;ranking();};$('download').onclick=download;
   new ResizeObserver(()=>{if(data?.selected)chart();}).observe($('chart').parentElement);
 }
 init();
