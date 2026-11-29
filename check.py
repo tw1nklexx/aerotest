@@ -261,3 +261,32 @@ with sqlite3.connect(':memory:') as db:
     no_match = compare(db,'Улан-Удэ (Байкал)',[2025,2026],'')
     assert not no_match['mode'] and all(no_match['available'])
 print('Проверки карты, помесячного покрытия и несопоставимых наблюдений пройдены.')
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    data = root / 'data'
+    data.mkdir()
+    legacy = data / 'rosaviatsiya_2020.csv'
+    seed = data / 'traffic.csv'
+    bundled_data = app.ROOT / 'data'
+    legacy.write_bytes((bundled_data / legacy.name).read_bytes())
+    seed.write_text('bad header\n', encoding='utf-8')
+    first = root / 'import-first.sqlite'
+    second = root / 'start-first.sqlite'
+    with patch.object(app, 'ROOT', root):
+        try:
+            app.prepare_database(first, legacy, 2023)
+        except ValueError:
+            with closing(sqlite3.connect(first)) as db:
+                assert db.execute('SELECT name FROM sqlite_master').fetchall() == []
+        else:
+            raise AssertionError('Повреждённая поставка принята при первом импорте')
+        seed.write_bytes((bundled_data / 'traffic.csv').read_bytes())
+        app.prepare_database(first, legacy, 2023)
+        app.prepare_database(first)
+        app.prepare_database(second)
+        app.prepare_database(second, legacy, 2023)
+        assert database_state(first) == database_state(second)
+        with closing(sqlite3.connect(first)) as db:
+            assert db.execute('SELECT DISTINCT year FROM traffic ORDER BY year').fetchall() == [(2020,), (2023,)]
+print('Проверки первого запуска, отката и повторного импорта пройдены.')
