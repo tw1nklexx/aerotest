@@ -140,6 +140,34 @@ function renderGroup(preferred){
   sortOptions();ranking();
 }
 
+let showAllContributions=false;
+function contributions(movers,total){
+  const box=$('contributions'),button=$('allContributions');
+  const ordered=[...movers].sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.name.localeCompare(b.name,'ru'));
+  const max=Math.abs(ordered[0]?.diff)||1;
+  box.replaceChildren();
+  for(const row of showAllContributions?ordered:ordered.slice(0,5)){
+    const line=document.createElement('div'),name=document.createElement('button');
+    const scale=document.createElement('span'),bar=document.createElement('i'),value=document.createElement('span');
+    line.className='contribution';name.className='airport-link';name.textContent=row.name;
+    name.onclick=()=>{$('airport').value=row.name;setYears(true);refresh(data.mode==='1-12'?'months':data.mode);};
+    scale.className='contribution-scale';scale.setAttribute('aria-hidden','true');
+    bar.className=row.diff<0?'loss':'gain';bar.style.width=(50*Math.abs(row.diff)/max)+'%';
+    value.textContent=change(row,false);
+    if(total.diff!==0){
+      const prefix=total.totals.some(approx)?'≈ ':'';
+      value.textContent+=' · '+prefix+num.format(100*row.diff/total.diff)+' %';
+    }
+    scale.append(bar);line.append(name,scale,value);box.append(line);
+  }
+  if(ordered.length){
+    const note=document.createElement('small');
+    note.textContent=total.diff?'Доля = изменение аэропорта / суммарное изменение выборки × 100 %.':'Суммарное изменение равно нулю. Доля не определена.';
+    box.append(note);
+  }
+  button.hidden=ordered.length<=5;button.setAttribute('aria-expanded',String(showAllContributions));
+  button.textContent=showAllContributions?'Свернуть вклады':'Показать все вклады ('+ordered.length+')';
+}
 function groupSummary(rows){
   const paired=rows.filter(r=>r.totals.every(Boolean));
   const measured=paired.filter(r=>r.totals.every(p=>!p.precision.includes('более')));
@@ -161,6 +189,7 @@ function groupSummary(rows){
   $('groupDelta').textContent=measured.length?change(combined,false)+' · '+change(combined,true):'—';
   const movers=measured.map(r=>({...r,diff:r.totals[1].value-r.totals[0].value}))
     .sort((a,b)=>b.diff-a.diff||a.name.localeCompare(b.name,'ru'));
+  contributions(movers,combined);
   const messages=[];
   for(const [title,row] of [['Наибольший прирост',movers[0]],['Наибольшее снижение',movers.at(-1)]]){
     if(row && (title==='Наибольший прирост'?row.diff>0:row.diff<0))
@@ -312,7 +341,7 @@ function saveCSV(rows){
   const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='aeropotok-'+years().join('-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function reset(){
-  checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
+  showAllContributions=false;checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
   $('sort').value='1-desc';
   $('airport').value=ALL;$('search').value='';$('full').click();
 }
@@ -333,6 +362,7 @@ async function init(){
     $('full').onclick=()=>scope(true);$('archive').onclick=()=>scope(false);
     scope(true);
   }catch(e){$('status').textContent=e.message;return;}
+  $('allContributions').onclick=()=>{showAllContributions=!showAllContributions;ranking();};
   $('airport').onchange=()=>{const mode=data?.mode??'';setYears(true);refresh(mode);};
   for(const id of ['base','target'])$(id).onchange=()=>{if(years()[0]===years()[1]){const other=$(id==='base'?'target':'base'),option=[...other.options].find(o=>o.value!==$(id).value);if(option)other.value=option.value;}refresh();};
   $('mode').onchange=()=>data?.overview?renderGroup($('mode').value):refresh($('mode').value);$('sort').onchange=ranking;$('reset').onclick=reset;$('search').oninput=()=>{if(data?.ranking)ranking();};$('more').onclick=()=>{expanded=!expanded;ranking();};$('download').onclick=download;

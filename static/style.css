@@ -15,3 +15,11 @@ select:disabled{background:#edf1f7;color:#526581;cursor:not-allowed}.download:di
 .group-summary p,.summary-grid small {color:#526581}
 .summary-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;margin:12px 0}
 .summary-grid strong {display:block;font-size:clamp(17px,2vw,24px);color:#132e58}
+#groupDrivers + h3 {margin-top:18px}
+.contribution {display:grid;grid-template-columns:minmax(120px,1fr) minmax(90px,1fr) minmax(160px,1fr);align-items:center;gap:12px;margin:6px 0}
+.contribution-scale {height:16px;position:relative;background:linear-gradient(to right,transparent 49.7%,#71839a 50%,transparent 50.3%)}
+.contribution-scale i {height:8px;position:absolute;top:4px}
+.contribution-scale .gain {left:50%;background:#087e77}
+.contribution-scale .loss {right:50%;background:#994530}
+#allContributions {margin-top:8px}
+@media(max-width:620px){.contribution {grid-template-columns:1fr 1fr}.contribution button {grid-column:1/-1}}
