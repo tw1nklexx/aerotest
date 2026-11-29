@@ -179,6 +179,46 @@ function contributions(movers,total){
   button.hidden=ordered.length<=5;button.setAttribute('aria-expanded',String(showAllContributions));
   button.textContent=showAllContributions?'Свернуть вклады':'Показать все вклады ('+ordered.length+')';
 }
+let currentDraft='';
+function renderMatrix(rows){
+  const ys=years(),table=$('coverageTable');
+  $('matrixKey').textContent='● оба года · Б только '+ys[0]+' · С только '+ys[1]+' · — нет публикаций · ≥ есть нижняя граница. Число под месяцем — аэропорты с парой наблюдений.';
+  table.replaceChildren();
+  const header=table.createTHead().insertRow(),body=table.createTBody();
+  const first=document.createElement('th');first.textContent='Аэропорт';header.append(first);
+  const counts=Array(12).fill(0),available=new Set(),intervals=new Map();
+  for(const row of rows){
+    const tr=body.insertRow(),name=document.createElement('th');
+    name.scope='row';name.textContent=row.name;tr.append(name);
+    const pair=ys.map(y=>data.overview[row.name][y]);
+    for(let m=1;m<=12;m++){
+      const key=m+'-'+m,[a,b]=pair.map(p=>p[key]);
+      if(a||b)available.add(key);
+      if(a&&b)counts[m-1]++;
+      const cell=tr.insertCell(),lower=[a,b].some(p=>p?.precision.includes('более'));
+      cell.textContent=(a&&b?'●':a?'Б':b?'С':'—')+(lower?' ≥':'');
+      cell.className=a&&b?'both':a||b?'one':'missing';
+      cell.title=ys.map((y,i)=>y+' · '+(pair[i][key]?fmt(pair[i][key]):'Нет данных')).join(' / ');
+    }
+    for(const key of new Set(pair.flatMap(p=>Object.keys(p)))){
+      const [start,end]=key.split('-');
+      if(start===end)continue;
+      const published=pair.map(p=>p[key]&&!p[key].calculated);
+      if(published.some(Boolean))intervals.set(key,(intervals.get(key)||0)+Number(published.every(Boolean)));
+    }
+  }
+  function periodButton(key,title,disabled=false){
+    const btn=document.createElement('button');btn.textContent=title;btn.disabled=disabled;
+    btn.setAttribute('aria-pressed',String(data.mode===key));btn.onclick=()=>renderGroup(key);return btn;
+  }
+  months.forEach((name,i)=>{
+    const key=(i+1)+'-'+(i+1),th=document.createElement('th');
+    th.append(periodButton(key,name+' · '+counts[i],!available.has(key)));header.append(th);
+  });
+  const box=$('intervals');box.replaceChildren();
+  for(const [key,count] of intervals)box.append(periodButton(key,label(key)+' · '+count+' из '+rows.length));
+  if(!intervals.size)box.textContent='Для выбранных аэропортов опубликованных интервалов нет.';
+}
 function groupSummary(rows){
   const paired=rows.filter(r=>r.totals.every(Boolean));
   const measured=paired.filter(r=>r.totals.every(p=>!p.precision.includes('более')));
@@ -200,6 +240,18 @@ function groupSummary(rows){
   $('groupDelta').textContent=measured.length?change(combined,false)+' · '+change(combined,true):'—';
   const movers=measured.map(r=>({...r,diff:r.totals[1].value-r.totals[0].value}))
     .sort((a,b)=>b.diff-a.diff||a.name.localeCompare(b.name,'ru'));
+  const facts=[label(data.mode)+', '+ys[0]+' и '+ys[1]+' годы. В расчёт вошли '+measured.length+' из '+rows.length+' аэропортов текущего среза.'];
+  if(measured.length){
+    facts.push('Пассажиропоток: '+fmt(sums[0])+' и '+fmt(sums[1])+' пасс. соответственно. Изменение: '+change(combined,false)+
+      (combined.pct===null?' (процент не определён при нулевой базе).':' ('+change(combined,true)+').'));
+  }
+  if(rows.length>paired.length)facts.push('Без пары наблюдений: '+(rows.length-paired.length)+'.');
+  if(paired.length>measured.length)facts.push('Пар с нижней границей: '+(paired.length-measured.length)+'.');
+  const leader=movers[0];
+  if(leader?.diff>0)facts.push('Наибольший прирост: '+leader.name+', '+change(leader,false)+'.');
+  const draft=facts.join(' ');
+  if(draft!==currentDraft && $('briefText').value)$('briefStatus').textContent='Проверьте текст перед копированием: параметры среза изменились.';
+  currentDraft=draft;
   contributions(movers,combined);
   const messages=[];
   for(const [title,row] of [['Наибольший прирост',movers[0]],['Наибольшее снижение',movers.at(-1)]]){
@@ -213,7 +265,7 @@ function ranking(){
   const list=visibleRows(), group=Boolean(data.overview);
   const max=group?Math.max(1,...list.flatMap(row=>row.totals.map(p=>p?.value??0))):1;
   $('groupSummary').hidden=!group;
-  if(group){$('download').disabled=!list.length;groupSummary(list);}
+  if(group){$('download').disabled=!list.length;groupSummary(list);$('matrix').hidden=false;renderMatrix(list);}
   $('rows').replaceChildren();
   for(const r of group||expanded?list:list.slice(0,10)){
     const row=$('rows').insertRow(), button=document.createElement('button');button.className='airport-link';button.textContent=r.name;
@@ -390,7 +442,7 @@ function render(){
 }
 async function refresh(mode=''){
   const id=++requestId,[base,target]=years();$('saveView').disabled=true;$('viewMessage').textContent='';$('results').hidden=true;$('download').disabled=true;$('mode').disabled=true;$('status').textContent='Загрузка…';
-  $('rating').hidden=true;$('picker').hidden=$('airport').value!==CUSTOM;
+  $('matrix').hidden=true;$('rating').hidden=true;$('picker').hidden=$('airport').value!==CUSTOM;
   $('sources').parentElement.hidden=groupView();
   data=null;$('unmatched').hidden=true;$('sources').replaceChildren();$('extra').replaceChildren();$('coverage').textContent='';$('notes').hidden=true;
   if(fullYears&&atlas.years.length<2){
@@ -476,6 +528,15 @@ async function init(){
   for(const button of document.querySelectorAll('.sort-head')){
     button.onclick=()=>{sortOrder=nextSort(button.dataset.column);ranking();};
   }
+  $('buildBrief').onclick=()=>{
+    if($('briefText').value&&$('briefText').value!==$('briefText').defaultValue&&!confirm('Заменить отредактированный текст текущими показателями?'))return;
+    $('briefText').defaultValue=currentDraft;$('briefText').value=currentDraft;$('briefStatus').textContent='';
+  };
+  $('copyBrief').onclick=async()=>{
+    if(!$('briefText').value)return;
+    try{await navigator.clipboard.writeText($('briefText').value);$('briefStatus').textContent='Текст скопирован.';}
+    catch{$('briefText').select();$('briefStatus').textContent='Текст выделен для копирования.';}
+  };
   $('allContributions').onclick=()=>{showAllContributions=!showAllContributions;ranking();};
   $('airport').onchange=()=>{clearReturn();const mode=data?.mode??'';setYears(true);refresh(mode);};
   for(const id of ['base','target'])$(id).onchange=()=>{if(years()[0]===years()[1]){const other=$(id==='base'?'target':'base'),option=[...other.options].find(o=>o.value!==$(id).value);if(option)other.value=option.value;}refresh();};

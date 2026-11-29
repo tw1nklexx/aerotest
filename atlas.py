@@ -45,6 +45,6 @@ def overview(db, years):
                 precision = 'более'
             elif any(unit != 'чел.' for unit in units):
                 precision = 'округлено'
-            periods['1-12'] = dict(value=sum(p['value'] for p in months), precision=precision,
+            periods['1-12'] = dict(value=sum(p['value'] for p in months), precision=precision, calculated=True,
                                    urls=list(dict.fromkeys(url for p in months for url in p['urls'])))
     return series
