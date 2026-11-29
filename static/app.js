@@ -147,7 +147,7 @@ function renderGroup(preferred){
   $('rating').hidden=false;$('rank0').textContent=ys[0];$('rank1').textContent=ys[1];
   $('rankScope').textContent=label(mode)+' · аэропортов: '+names.length+' · с данными за оба года: '+data.ranking.filter(r=>r.totals.every(Boolean)).length;
   $('status').textContent=names.length?'':'Отметьте аэропорты для сравнения.';
-  $('coverage').textContent='Для полного года используется опубликованный итог или сумма всех 12 месяцев. Источники выбранного периода доступны в CSV.';
+
   ranking();
 }
 
@@ -180,45 +180,6 @@ function contributions(movers,total){
   button.textContent=showAllContributions?'Свернуть вклады':'Показать все вклады ('+ordered.length+')';
 }
 let currentDraft='';
-function renderMatrix(rows){
-  const ys=years(),table=$('coverageTable');
-  $('matrixKey').textContent='● оба года · Б только '+ys[0]+' · С только '+ys[1]+' · — нет публикаций · ≥ есть нижняя граница. Число под месяцем — аэропорты с парой наблюдений.';
-  table.replaceChildren();
-  const header=table.createTHead().insertRow(),body=table.createTBody();
-  const first=document.createElement('th');first.textContent='Аэропорт';header.append(first);
-  const counts=Array(12).fill(0),available=new Set(),intervals=new Map();
-  for(const row of rows){
-    const tr=body.insertRow(),name=document.createElement('th');
-    name.scope='row';name.textContent=row.name;tr.append(name);
-    const pair=ys.map(y=>data.overview[row.name][y]);
-    for(let m=1;m<=12;m++){
-      const key=m+'-'+m,[a,b]=pair.map(p=>p[key]);
-      if(a||b)available.add(key);
-      if(a&&b)counts[m-1]++;
-      const cell=tr.insertCell(),lower=[a,b].some(p=>p?.precision.includes('более'));
-      cell.textContent=(a&&b?'●':a?'Б':b?'С':'—')+(lower?' ≥':'');
-      cell.className=a&&b?'both':a||b?'one':'missing';
-      cell.title=ys.map((y,i)=>y+' · '+(pair[i][key]?fmt(pair[i][key]):'Нет данных')).join(' / ');
-    }
-    for(const key of new Set(pair.flatMap(p=>Object.keys(p)))){
-      const [start,end]=key.split('-');
-      if(start===end)continue;
-      const published=pair.map(p=>p[key]&&!p[key].calculated);
-      if(published.some(Boolean))intervals.set(key,(intervals.get(key)||0)+Number(published.every(Boolean)));
-    }
-  }
-  function periodButton(key,title,disabled=false){
-    const btn=document.createElement('button');btn.textContent=title;btn.disabled=disabled;
-    btn.setAttribute('aria-pressed',String(data.mode===key));btn.onclick=()=>renderGroup(key);return btn;
-  }
-  months.forEach((name,i)=>{
-    const key=(i+1)+'-'+(i+1),th=document.createElement('th');
-    th.append(periodButton(key,name+' · '+counts[i],!available.has(key)));header.append(th);
-  });
-  const box=$('intervals');box.replaceChildren();
-  for(const [key,count] of intervals)box.append(periodButton(key,label(key)+' · '+count+' из '+rows.length));
-  if(!intervals.size)box.textContent='Для выбранных аэропортов опубликованных интервалов нет.';
-}
 function groupSummary(rows){
   const paired=rows.filter(r=>r.totals.every(Boolean));
   const measured=paired.filter(r=>r.totals.every(p=>!p.precision.includes('более')));
@@ -265,7 +226,7 @@ function ranking(){
   const list=visibleRows(), group=Boolean(data.overview);
   const max=group?Math.max(1,...list.flatMap(row=>row.totals.map(p=>p?.value??0))):1;
   $('groupSummary').hidden=!group;
-  if(group){$('download').disabled=!list.length;groupSummary(list);$('matrix').hidden=false;renderMatrix(list);}
+  if(group){$('download').disabled=!list.length;groupSummary(list);}
   $('rows').replaceChildren();
   for(const r of group||expanded?list:list.slice(0,10)){
     const row=$('rows').insertRow(), button=document.createElement('button');button.className='airport-link';button.textContent=r.name;
@@ -380,17 +341,12 @@ function render(){
   const ys=years(), selected=data.selected;
   $('results').hidden=!selected;$('rating').hidden=!selected;
   options('mode',data.options,data.mode,label);$('mode').disabled=!data.mode;
-  $('coverage').textContent=ys.map((y,i)=>y+' · отдельные месяцы: '+monthList(data.coverage[i])).join(' | ');
-  $('sources').replaceChildren();$('extra').replaceChildren();
-  for(const r of data.alternatives)entry('extra',r.year+' · '+period(+r.month_start,+r.month_end)+' · '+fmt({value:+r.passengers,precision:r.precision})+' · Альтернативная публикация. '+r.note,r.source_url);
-  for(const r of data.milestones)entry('extra',r.airport+' · '+r.publication_date+' · С начала года достигнута отметка '+num.format(r.passengers_threshold)+' пасс.',r.source_url);
-  $('notes').hidden=!$('extra').childElementCount;
   $('unmatched').hidden=Boolean(selected);
   if(!selected){
     $('availableRows').replaceChildren();
     for(const r of data.available.flat())entry('availableRows',r.year+' · '+period(r.start,r.end)+' · '+fmt(r)+' пасс.',r.url);
     if(!data.available.flat().length)$('availableRows').textContent='За выбранные годы наблюдений для этого аэропорта нет.';
-    $('status').textContent='У выбранных лет нет общего опубликованного периода. Выберите другую пару лет, период или аэропорт.';$('sources').textContent='Ссылки на доступные публикации приведены выше.';return;}
+    $('status').textContent='У выбранных лет нет общего опубликованного периода. Выберите другую пару лет, период или аэропорт.';return;}
   $('status').textContent='';
   const caption=data.mode==='months'?monthList(data.months):label(data.mode);
   document.querySelectorAll('.period').forEach(el=>el.textContent=caption);
@@ -403,9 +359,6 @@ function render(){
   $('chartTitle').textContent=$('airport').value;$('scope').textContent=data.mode==='months'?'Сопоставлено месяцев: '+data.months.length+' из 12':'Пассажиры за период · '+caption;
   $('basis').textContent='Расчёт карточек: '+data.basis.toLowerCase()+' · '+caption;
   $('rankScope').textContent=caption+' · аэропортов с данными за оба года: '+data.ranking.length;
-  const observations=new Map();
-  for(const p of [...selected.totals,...data.points.flat()])if(p.year)observations.set([p.year,p.start,p.end].join('/'),p);
-  for(const p of observations.values())entry('sources',p.year+' · '+period(p.start,p.end)+' · '+fmt(p)+' пасс. '+(p.note||''),p.url);
   $('formula').replaceChildren();
   selected.totals.forEach((p,i)=>{
     entry('formula',ys[i]+' · '+caption+' · '+fmt(p)+' пасс.',p.url);
@@ -442,9 +395,9 @@ function render(){
 }
 async function refresh(mode=''){
   const id=++requestId,[base,target]=years();$('saveView').disabled=true;$('viewMessage').textContent='';$('results').hidden=true;$('download').disabled=true;$('mode').disabled=true;$('status').textContent='Загрузка…';
-  $('matrix').hidden=true;$('rating').hidden=true;$('picker').hidden=$('airport').value!==CUSTOM;
-  $('sources').parentElement.hidden=groupView();
-  data=null;$('unmatched').hidden=true;$('sources').replaceChildren();$('extra').replaceChildren();$('coverage').textContent='';$('notes').hidden=true;
+  $('rating').hidden=true;$('picker').hidden=$('airport').value!==CUSTOM;
+
+  data=null;$('unmatched').hidden=true;
   if(fullYears&&atlas.years.length<2){
     options('mode',[]);
     $('status').textContent='Для сравнения нужны два года с 12 месяцами у каждого из 20 аэропортов. Перейдите в «Все доступные периоды», чтобы сравнить архивные данные.';
@@ -523,7 +476,17 @@ async function init(){
       if(view)scope(view.full,view);
     };
     initBookmarks(view=>{clearReturn();scope(view.full,view);});
-    scope(true);
+    const params=new URLSearchParams(location.search);
+    if(params.has('mode'))scope(false,{airport:params.get('airport')||ALL,names:params.getAll('name'),years:[+params.get('base'),+params.get('target')],mode:params.get('mode')});
+    else scope(true);
+    $('matrixLink').onclick=()=>{
+      const [base,target]=years(),params=new URLSearchParams({base,target,airport:$('airport').value});
+      if(groupView()&&data?.ranking){
+        params.set('airport',CUSTOM);
+        visibleRows().forEach(r=>params.append('name',r.name));
+      }
+      $('matrixLink').href='coverage.html?'+params;
+    };
   }catch(e){$('status').textContent=e.message;return;}
   for(const button of document.querySelectorAll('.sort-head')){
     button.onclick=()=>{sortOrder=nextSort(button.dataset.column);ranking();};

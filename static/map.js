@@ -33,16 +33,18 @@ function updateCamera(){
     label.setAttribute('transform','translate('+cx+' '+cy+') scale('+symbolScale+') translate('+(-cx)+' '+(-cy)+')');
   }
   for(const pin of el('pins').children)pin.setAttribute('r',pin.dataset.radius*symbolScale);
+  el('zoomRange').value=Math.round(camera.zoom*100);
   el('zoomLevel').textContent=Math.round(camera.zoom*100)+' %';
   el('zoomIn').disabled=camera.zoom>=8;el('zoomOut').disabled=camera.zoom<=1;
 }
-function zoomBy(factor){
-  camera.zoom=Math.max(1,Math.min(8,camera.zoom*factor));updateCamera();
+function zoomBy(step){
+  camera.zoom=Math.max(1,Math.min(8,Math.round(camera.zoom*10+step)/10));updateCamera();
 }
 function enableMapNavigation(){
   const geo=el('geo');
-  el('zoomIn').onclick=()=>zoomBy(2);el('zoomOut').onclick=()=>zoomBy(.5);
+  el('zoomIn').onclick=()=>zoomBy(1);el('zoomOut').onclick=()=>zoomBy(-1);
   el('homeMap').onclick=()=>{camera.zoom=1;updateCamera();};
+  el('zoomRange').oninput=e=>{camera.zoom=+e.target.value/100;updateCamera();};
   let drag=null;
   geo.onpointerdown=e=>{
     if(camera.zoom===1||e.button!==0)return;
@@ -65,8 +67,8 @@ function enableMapNavigation(){
     else if(e.key==='ArrowRight')camera.x+=shift;
     else if(e.key==='ArrowUp')camera.y-=shift;
     else if(e.key==='ArrowDown')camera.y+=shift;
-    else if(e.key==='+'||e.key==='=')zoomBy(2);
-    else if(e.key==='-')zoomBy(.5);
+    else if(e.key==='+'||e.key==='=')zoomBy(1);
+    else if(e.key==='-')zoomBy(-1);
     else return;
     e.preventDefault();updateCamera();
   };

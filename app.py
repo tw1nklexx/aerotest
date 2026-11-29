@@ -160,7 +160,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        if url.path not in {"/api/report", "/api/export", "/api/years", "/api/catalogue", "/api/atlas", "/api/compare", "/api/overview"}:
+        if url.path not in {"/api/report", "/api/export", "/api/years", "/api/catalogue", "/api/atlas", "/api/compare", "/api/overview", "/api/publications"}:
             return super().do_GET()
         try:
             with closing(sqlite3.connect(self.database)) as db, db:
@@ -170,7 +170,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     return self.send_json(200, atlas_data(db))
                 if url.path == "/api/catalogue":
                     return self.send_json(200, catalogue(db))
-                if url.path in {"/api/compare", "/api/overview"}:
+                if url.path in {"/api/compare", "/api/overview", "/api/publications"}:
                     years = [int(args[k][0]) for k in ("base","target") if k in args]
                     if len(years) != 2:
                         raise ValueError("Укажите два года")
@@ -178,13 +178,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                         if years[0] == years[1]:
                             raise ValueError("Выберите разные годы")
                         return self.send_json(200, overview(db, years))
-                    result = compare(db, args.get("airport", [""])[0], years, args.get("mode", [""])[0])
-                    if args.get("sample") == ["20"]:
-                        result["ranking"] = [r for r in result["ranking"] if r["name"] in NAMES]
+                    if url.path == "/api/publications":
+                        result = {}
+                    else:
+                        result = compare(db, args.get("airport", [""])[0], years, args.get("mode", [""])[0])
+                        if args.get("sample") == ["20"]:
+                            result["ranking"] = [r for r in result["ranking"] if r["name"] in NAMES]
                     for key, filename in (("alternatives","source_comparison.csv"), ("milestones","dated_milestones.csv")):
                         with (ROOT / "data" / filename).open(encoding="utf-8-sig", newline="") as stream:
                             result[key] = [r for r in csv.DictReader(stream, delimiter=";")
-                                           if r["airport"] == args["airport"][0]
+                                           if (url.path == "/api/publications" or r["airport"] == args["airport"][0])
                                            and int(r.get("year") or r["publication_date"][:4]) in years]
                     return self.send_json(200, result)
                 if url.path == "/api/years":
