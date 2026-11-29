@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as folder:
     source=app.ROOT/'data'/'rosaviatsiya_2020.csv'
     app.load_database(source,database,2020)
     app.load_database(source,database,2020)
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db:
         assert db.execute('select count(*) from traffic').fetchone()==(1260,)
         assert db.execute('pragma integrity_check').fetchone()==('ok',)
     app.DashboardHandler.database=database
