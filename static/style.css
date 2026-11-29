@@ -10,3 +10,8 @@ select:disabled{background:#edf1f7;color:#526581;cursor:not-allowed}.download:di
 #checks input {width:auto;accent-color:#3158c8}
 .rating .section-head {flex-wrap:wrap}
 .group-bar {display:block;height:4px;margin-top:4px;border-radius:2px}
+.group-summary {background:#f3f6fb;padding:16px;border-radius:10px;margin:16px 0}
+.group-summary h3 {margin:0 0 3px}
+.group-summary p,.summary-grid small {color:#526581}
+.summary-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;margin:12px 0}
+.summary-grid strong {display:block;font-size:clamp(17px,2vw,24px);color:#132e58}

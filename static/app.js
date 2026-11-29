@@ -140,10 +140,39 @@ function renderGroup(preferred){
   sortOptions();ranking();
 }
 
+function groupSummary(rows){
+  const paired=rows.filter(r=>r.totals.every(Boolean));
+  const measured=paired.filter(r=>r.totals.every(p=>!p.precision.includes('более')));
+  const ys=years();
+  $('groupScope').textContent=label(data.mode)+' · в расчёте '+measured.length+' из '+rows.length+
+    ' аэропортов · без пары: '+(rows.length-paired.length)+' · с нижней границей: '+(paired.length-measured.length);
+  const sums=ys.map((year,i)=>{
+    $('groupYear'+i).textContent='Пассажиры · '+year;
+    const total={value:0,precision:'чел.'};
+    for(const row of measured){
+      total.value+=row.totals[i].value;
+      if(approx(row.totals[i]))total.precision='округлено';
+    }
+    $('groupValue'+i).textContent=measured.length?fmt(total):'—';
+    return total;
+  });
+  const diff=sums[1].value-sums[0].value;
+  const combined={totals:sums,diff,pct:sums[0].value?100*diff/sums[0].value:null};
+  $('groupDelta').textContent=measured.length?change(combined,false)+' · '+change(combined,true):'—';
+  const movers=measured.map(r=>({...r,diff:r.totals[1].value-r.totals[0].value}))
+    .sort((a,b)=>b.diff-a.diff||a.name.localeCompare(b.name,'ru'));
+  const messages=[];
+  for(const [title,row] of [['Наибольший прирост',movers[0]],['Наибольшее снижение',movers.at(-1)]]){
+    if(row && (title==='Наибольший прирост'?row.diff>0:row.diff<0))
+      messages.push(title+' — '+row.name+' ('+change(row,false)+')');
+  }
+  $('groupDrivers').textContent=messages.join('. ') || (measured.length?'Пассажиропоток сопоставимых аэропортов не изменился.':'Для оценки изменения нужны числовые значения за оба года.');
+}
 function ranking(){
   const list=visibleRows(), group=Boolean(data.overview);
   const max=group?Math.max(1,...list.flatMap(row=>row.totals.map(p=>p?.value??0))):1;
-  if(group)$('download').disabled=!list.length;
+  $('groupSummary').hidden=!group;
+  if(group){$('download').disabled=!list.length;groupSummary(list);}
   $('rows').replaceChildren();
   for(const r of group||expanded?list:list.slice(0,10)){
     const row=$('rows').insertRow(), button=document.createElement('button');button.className='airport-link';button.textContent=r.name;
@@ -285,8 +314,7 @@ function saveCSV(rows){
 function reset(){
   checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
   $('sort').value='1-desc';
-  const names=[...$('airport').options].map(o=>o.value);
-  $('airport').value=names.find(k=>k.startsWith('Владивосток'))??names[0]??'';$('search').value='';setYears();refresh();
+  $('airport').value=ALL;$('search').value='';$('full').click();
 }
 async function init(){
   try{
@@ -303,7 +331,7 @@ async function init(){
       setYears();refresh();
     }
     $('full').onclick=()=>scope(true);$('archive').onclick=()=>scope(false);
-    $('airport').value=atlas.airports.find(a=>a.code==='VVO')?.name??$('airport').options[0]?.value??'';scope(true);
+    scope(true);
   }catch(e){$('status').textContent=e.message;return;}
   $('airport').onchange=()=>{const mode=data?.mode??'';setYears(true);refresh(mode);};
   for(const id of ['base','target'])$(id).onchange=()=>{if(years()[0]===years()[1]){const other=$(id==='base'?'target':'base'),option=[...other.options].find(o=>o.value!==$(id).value);if(option)other.value=option.value;}refresh();};
