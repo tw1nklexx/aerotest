@@ -24,8 +24,7 @@ function monthList(ms){
   if(!ms.length) return 'нет';
   return ms.length>1 && ms.at(-1)-ms[0]+1===ms.length ? period(ms[0],ms.at(-1)) : ms.map(m=>months[m-1]).join(', ');
 }
-function setYears(preserve=false){
-  const previous=preserve?years():[];
+function setYears(preserve=false,previous=preserve?years():[]){
   const available=fullYears?atlas.years:groupView()?[...new Set(atlas.airports.flatMap(a=>catalogue[a.name]??[]))].sort((a,b)=>a-b):catalogue[$('airport').value]??[];
   let choices=available;
   if(!fullYears){
@@ -85,7 +84,7 @@ function selectedNames(){
 function initPicker(names){
   for(const name of names){
     const box=document.createElement('input'), text=document.createElement('label');
-    box.type='checkbox';
+    box.type='checkbox';box.value=name;
     box.onchange=()=>{
       if(box.checked)checked.add(name);else checked.delete(name);
       if(data?.overview)renderGroup($('mode').value);
@@ -150,7 +149,7 @@ function contributions(movers,total){
     const line=document.createElement('div'),name=document.createElement('button');
     const scale=document.createElement('span'),bar=document.createElement('i'),value=document.createElement('span');
     line.className='contribution';name.className='airport-link';name.textContent=row.name;
-    name.onclick=()=>{$('airport').value=row.name;setYears(true);refresh(data.mode==='1-12'?'months':data.mode);};
+    name.onclick=()=>openAirport(row.name,data.mode==='1-12'?'months':data.mode);
     scale.className='contribution-scale';scale.setAttribute('aria-hidden','true');
     bar.className=row.diff<0?'loss':'gain';bar.style.width=(50*Math.abs(row.diff)/max)+'%';
     value.textContent=change(row,false);
@@ -205,7 +204,7 @@ function ranking(){
   $('rows').replaceChildren();
   for(const r of group||expanded?list:list.slice(0,10)){
     const row=$('rows').insertRow(), button=document.createElement('button');button.className='airport-link';button.textContent=r.name;
-    button.onclick=()=>{$('airport').value=r.name;setYearsForRanking();};row.insertCell().append(button);
+    button.onclick=()=>openAirport(r.name,data.mode);row.insertCell().append(button);
     r.totals.forEach((p,i)=>{
       const cell=row.insertCell();cell.textContent=p?fmt(p):'Нет данных';
       if(group&&p){
@@ -213,13 +212,27 @@ function ranking(){
         bar.style.background=colors[i];bar.style.width=100*p.value/max+'%';cell.append(bar);
       }
     });
-    row.insertCell().textContent=change(r,true);
+    const deltaCell=row.insertCell();deltaCell.textContent=change(r,true);
+    if(r.pct>0)deltaCell.className='delta-positive';
+    if(r.pct<0)deltaCell.className='delta-negative';
   }
   if(!list.length){const cell=$('rows').insertRow().insertCell();cell.colSpan=4;cell.textContent='Совпадений нет';}
   $('more').hidden=group||list.length<=10;$('more').textContent=expanded?'Свернуть':'Показать все';
 }
-function setYearsForRanking(){
-  const mode=data?.mode??'';setYears(true);refresh(mode);
+const bookmarkKey='aeropotok.view.v1';
+let previousGroup=null;
+function snapshot(){
+  return {airport:$('airport').value,full:fullYears,years:years(),mode:data?.mode,
+    names:[...checked],query:$('search').value,sort:$('sort').value,all:showAllContributions};
+}
+function openAirport(name,mode){
+  if(groupView())previousGroup=snapshot();
+  $('backView').hidden=!previousGroup;
+  $('airport').value=name;setYears(true);refresh(mode);
+  $('overview').scrollIntoView();
+}
+function clearReturn(){
+  previousGroup=null;$('backView').hidden=true;
 }
 function sourceURL(value){
   if(typeof value!=='string'||!/^https?:\/\//i.test(value.trim()))return '';
@@ -299,7 +312,7 @@ function render(){
   chart();ranking();$('download').disabled=false;
 }
 async function refresh(mode=''){
-  const id=++requestId,[base,target]=years();$('results').hidden=true;$('download').disabled=true;$('mode').disabled=true;$('status').textContent='Загрузка…';
+  const id=++requestId,[base,target]=years();$('saveView').disabled=true;$('viewMessage').textContent='';$('results').hidden=true;$('download').disabled=true;$('mode').disabled=true;$('status').textContent='Загрузка…';
   $('rating').hidden=true;$('picker').hidden=$('airport').value!==CUSTOM;
   $('sources').parentElement.hidden=groupView();
   data=null;$('unmatched').hidden=true;$('sources').replaceChildren();$('extra').replaceChildren();$('coverage').textContent='';$('notes').hidden=true;
@@ -318,6 +331,7 @@ async function refresh(mode=''){
     const res=await fetch((group?'/api/overview?':'/api/compare?')+new URLSearchParams({airport:$('airport').value,base,target,mode,sample:20}));
     const json=await res.json();if(id!==requestId)return;if(!res.ok)throw Error(json.error);expanded=false;
     if(group){data={overview:json};renderGroup(mode);}else{data=json;render();}
+    $('saveView').disabled=false;
   }catch(e){if(id===requestId)$('status').textContent=e.message;}
 }
 function download(){
@@ -341,7 +355,7 @@ function saveCSV(rows){
   const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='aeropotok-'+years().join('-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function reset(){
-  showAllContributions=false;checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
+  clearReturn();showAllContributions=false;checked.clear();for(const box of $('checks').querySelectorAll('input'))box.checked=false;
   $('sort').value='1-desc';
   $('airport').value=ALL;$('search').value='';$('full').click();
 }
@@ -352,18 +366,51 @@ async function init(){
     [catalogue,atlas]=await Promise.all(responses.map(r=>r.json()));
     const names=atlas.airports.map(a=>a.name).sort((a,b)=>a.localeCompare(b,'ru'));
     options('airport',[ALL,CUSTOM,...names],ALL,v=>v===ALL?'Все аэропорты':v===CUSTOM?'Выбрать несколько…':v);initPicker(names);
-    function scope(full){
+    function scope(full,saved=null){
       fullYears=full;
       $('full').setAttribute('aria-pressed',String(full));$('archive').setAttribute('aria-pressed',String(!full));
       const archiveYears=[...new Set(atlas.airports.flatMap(a=>catalogue[a.name]??[]))].sort((a,b)=>a-b);
       $('sampleInfo').textContent=full ? (atlas.years.length>=2?'Все 12 месяцев у каждого из 20 аэропортов · '+atlas.years.join(', '):'Недостаточно полных лет для сравнения · доступно: '+(atlas.years.join(', ')||'нет')) : 'Та же выборка · доступные месяцы и итоги'+(archiveYears.length?' за '+archiveYears.join(', ')+' годы':': наблюдений пока нет');
-      setYears();refresh();
+      if(saved){
+        const airport=saved.airport;
+        $('airport').value=[ALL,CUSTOM,...names].includes(airport)?airport:ALL;
+        checked.clear();
+        for(const box of $('checks').querySelectorAll('input')){
+          box.checked=Array.isArray(saved.names)&&saved.names.includes(box.value);
+          if(box.checked)checked.add(box.value);
+        }
+        $('search').value=saved.query||'';showAllContributions=saved.all===true;
+        const validYears=full?atlas.years:archiveYears;
+        const pair=saved.years;
+        setYears(false,Array.isArray(pair)&&pair.length===2&&pair[0]!==pair[1]&&pair.every(y=>validYears.includes(y))?pair:[]);
+        sortOptions();
+        if([...$('sort').options].some(o=>o.value===saved.sort))$('sort').value=saved.sort;
+        refresh(saved.mode);
+      }else{setYears();refresh();}
     }
     $('full').onclick=()=>scope(true);$('archive').onclick=()=>scope(false);
+    $('backView').onclick=()=>{
+      const view=previousGroup;clearReturn();
+      if(view)scope(view.full,view);
+    };
+    try{$('loadView').disabled=!localStorage.getItem(bookmarkKey);}catch{}
+    $('saveView').onclick=()=>{
+      try{
+        localStorage.setItem(bookmarkKey,JSON.stringify(snapshot()));
+        $('loadView').disabled=false;$('viewMessage').textContent='Текущий срез сохранён в этом браузере.';
+      }catch{$('viewMessage').textContent='Браузер не разрешил сохранить срез.';}
+    };
+    $('loadView').onclick=()=>{
+      try{
+        const saved=JSON.parse(localStorage.getItem(bookmarkKey));
+        if(typeof saved?.full!=='boolean')throw Error();
+        clearReturn();scope(saved.full,saved);
+      }catch{$('viewMessage').textContent='Не удалось открыть сохранённый срез.';}
+    };
     scope(true);
   }catch(e){$('status').textContent=e.message;return;}
   $('allContributions').onclick=()=>{showAllContributions=!showAllContributions;ranking();};
-  $('airport').onchange=()=>{const mode=data?.mode??'';setYears(true);refresh(mode);};
+  $('airport').onchange=()=>{clearReturn();const mode=data?.mode??'';setYears(true);refresh(mode);};
   for(const id of ['base','target'])$(id).onchange=()=>{if(years()[0]===years()[1]){const other=$(id==='base'?'target':'base'),option=[...other.options].find(o=>o.value!==$(id).value);if(option)other.value=option.value;}refresh();};
   $('mode').onchange=()=>data?.overview?renderGroup($('mode').value):refresh($('mode').value);$('sort').onchange=ranking;$('reset').onclick=reset;$('search').oninput=()=>{if(data?.ranking)ranking();};$('more').onclick=()=>{expanded=!expanded;ranking();};$('download').onclick=download;
   new ResizeObserver(()=>{if(data?.selected)chart();}).observe($('chart').parentElement);

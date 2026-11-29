@@ -23,3 +23,9 @@ select:disabled{background:#edf1f7;color:#526581;cursor:not-allowed}.download:di
 .contribution-scale .loss {right:50%;background:#994530}
 #allContributions {margin-top:8px}
 @media(max-width:620px){.contribution {grid-template-columns:1fr 1fr}.contribution button {grid-column:1/-1}}
+.view-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.view-tools button {font-size:14px}
+.view-tools button:disabled {color:#596777;background:#f1f4f8;cursor:default}
+#viewMessage {color:#465a73}
+.delta-positive {color:#11685b;font-weight:650}
+.delta-negative {color:#934223;font-weight:650}
